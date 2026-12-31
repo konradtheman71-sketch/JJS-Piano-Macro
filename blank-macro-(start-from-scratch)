@@ -1,0 +1,121 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+IsPlaying := false
+IniFile := A_ScriptDir "\jjs_songs.ini"
+
+MyGui := Gui("+AlwaysOnTop", "JJS Piano Player")
+
+MyGui.Add("Text",, "Saved Songs:")
+SongDrop := MyGui.Add("DropDownList", "w200 Section")
+LoadBtn := MyGui.Add("Button", "ys-1 w38", "Load")
+DelBtn := MyGui.Add("Button", "ys-1 w38", "Del")
+
+MyGui.Add("Text", "xs", "Song Name (to save):")
+NameInput := MyGui.Add("Edit", "w200 Section")
+SaveBtn := MyGui.Add("Button", "ys-1 w80", "Save Song")
+
+MyGui.Add("Text", "xs", "Delay between notes (ms):")
+DelayInput := MyGui.Add("Edit", "w284", "150")
+
+MyGui.Add("Text", "xs", "Virtual Piano Sheet:")
+SheetInput := MyGui.Add("Edit", "r8 w284")
+
+StatusText := MyGui.Add("Text", "xs w284", "F4 = Play   |   F8 = Stop")
+
+SaveBtn.OnEvent("Click", SaveSong)
+LoadBtn.OnEvent("Click", LoadSong)
+DelBtn.OnEvent("Click", DeleteSong)
+
+RefreshSongList()
+MyGui.Show()
+
+F4:: {
+    global IsPlaying
+    if (IsPlaying)
+        return
+
+    IsPlaying := true
+    StatusText.Value := "Playing... (Press F8 to stop)"
+    
+    Delay := Integer(DelayInput.Value)
+    Text := RegExReplace(SheetInput.Value, "[\r\n|]", " ")
+    
+    Pos := 1
+    while (Pos <= StrLen(Text) && IsPlaying) {
+        Char := SubStr(Text, Pos, 1)
+        if (Char = " ") {
+            Sleep(Delay)
+            Pos++
+        } else if (Char = "[") {
+            EndBracket := InStr(Text, "]", , Pos)
+            if (EndBracket > Pos) {
+                Chord := SubStr(Text, Pos + 1, EndBracket - Pos - 1)
+                SendEvent("{Raw}" Chord)
+                Sleep(Delay)
+                Pos := EndBracket + 1
+            } else {
+                Pos++
+            }
+        } else {
+            SendEvent("{Raw}" Char)
+            Sleep(Delay)
+            Pos++
+        }
+    }
+    
+    IsPlaying := false
+    StatusText.Value := "F4 = Play   |   F8 = Stop"
+}
+
+F8:: {
+    global IsPlaying
+    IsPlaying := false
+    StatusText.Value := "Stopped   |   F4 = Play"
+}
+
+SaveSong(*) {
+    Name := Trim(NameInput.Value)
+    if (Name = "") {
+        MsgBox("Type a song name first!", "JJS Piano Player")
+        return
+    }
+    SafeSheet := StrReplace(SheetInput.Value, "`n", "||NL||")
+    SafeSheet := StrReplace(SafeSheet, "`r", "")
+    IniWrite(DelayInput.Value, IniFile, Name, "Delay")
+    IniWrite(SafeSheet, IniFile, Name, "Sheet")
+    RefreshSongList(Name)
+}
+
+LoadSong(*) {
+    Name := SongDrop.Text
+    if (Name = "")
+        return
+    DelayInput.Value := IniRead(IniFile, Name, "Delay", "150")
+    RawSheet := IniRead(IniFile, Name, "Sheet", "")
+    SheetInput.Value := StrReplace(RawSheet, "||NL||", "`r`n")
+    NameInput.Value := Name
+}
+
+DeleteSong(*) {
+    Name := SongDrop.Text
+    if (Name = "")
+        return
+    IniDelete(IniFile, Name)
+    RefreshSongList()
+}
+
+RefreshSongList(SelectName := "") {
+    SongDrop.Delete()
+    if !FileExist(IniFile)
+        return
+    Sections := IniRead(IniFile)
+    if (Sections = "")
+        return
+    List := StrSplit(Sections, "`n", "`r")
+    SongDrop.Add(List)
+    if (SelectName != "")
+        SongDrop.Text := SelectName
+    else
+        SongDrop.Choose(1)
+}
